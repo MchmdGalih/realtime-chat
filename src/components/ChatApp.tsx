@@ -1,23 +1,23 @@
-'use client';
+"use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChatHeader } from '@/components/ChatHeader';
-import { JoinModal } from '@/components/JoinModal';
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ChatHeader } from "@/components/ChatHeader";
+import { JoinModal } from "@/components/JoinModal";
 import {
   MessageComposer,
   type ComposerInsertRequest,
-} from '@/components/MessageComposer';
-import { MessageList } from '@/components/MessageList';
-import { NavRail } from '@/components/NavRail';
-import { OnlineSidebar } from '@/components/OnlineSidebar';
-import { RoomInfoModal } from '@/components/RoomInfoModal';
-import { TypingIndicator } from '@/components/TypingIndicator';
-import { useChatSocket } from '@/hooks/useChatSocket';
+} from "@/components/MessageComposer";
+import { MessageList } from "@/components/MessageList";
+import { NavRail } from "@/components/NavRail";
+import { OnlineSidebar } from "@/components/OnlineSidebar";
+import { RoomInfoModal } from "@/components/RoomInfoModal";
+import { TypingIndicator } from "@/components/TypingIndicator";
+import { useChatSocket } from "@/hooks/useChatSocket";
 
 const STRIP_STATUS_LABEL = {
-  connected: 'ONLINE',
-  reconnecting: 'RECONNECTING',
-  disconnected: 'OFFLINE',
+  connected: "ONLINE",
+  reconnecting: "RECONNECTING",
+  disconnected: "OFFLINE",
 } as const;
 
 export function ChatApp() {
@@ -42,7 +42,7 @@ export function ChatApp() {
   const [isDesktopUsersOpen, setIsDesktopUsersOpen] = useState(true);
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
   const [isInfoOpen, setIsInfoOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState("");
   const [pendingInsert, setPendingInsert] =
     useState<ComposerInsertRequest | null>(null);
   const [focusSignal, setFocusSignal] = useState(0);
@@ -51,7 +51,8 @@ export function ChatApp() {
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
   const totalMessages = useMemo(
-    () => feed.reduce((acc, item) => acc + (item.kind === 'message' ? 1 : 0), 0),
+    () =>
+      feed.reduce((acc, item) => acc + (item.kind === "message" ? 1 : 0), 0),
     [feed],
   );
 
@@ -69,7 +70,7 @@ export function ChatApp() {
       return feed;
     }
     return feed.filter((item) => {
-      if (item.kind === 'system') {
+      if (item.kind === "system") {
         return false;
       }
       return (
@@ -116,7 +117,7 @@ export function ChatApp() {
   }, []);
 
   const handleClearSearch = useCallback(() => {
-    setSearchQuery('');
+    setSearchQuery("");
   }, []);
 
   const handleMentionUser = useCallback((username: string) => {
@@ -130,7 +131,7 @@ export function ChatApp() {
   const handleLeave = useCallback(() => {
     setIsMobileDrawerOpen(false);
     setIsInfoOpen(false);
-    setSearchQuery('');
+    setSearchQuery("");
     setPendingInsert(null);
     leaveRoom();
   }, [leaveRoom]);
@@ -142,14 +143,14 @@ export function ChatApp() {
     }
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setSearchQuery('');
+      if (event.key === "Escape") {
+        setSearchQuery("");
       }
     };
 
-    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener("keydown", handleKeyDown);
     return () => {
-      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener("keydown", handleKeyDown);
     };
   }, [normalizedQuery, isInfoOpen, isMobileDrawerOpen]);
 
@@ -170,7 +171,7 @@ export function ChatApp() {
       <div className="flex h-full w-full max-w-[1380px] flex-col overflow-hidden bg-paper-base md:rounded-[28px] md:border-2 md:border-ink md:shadow-[0_14px_40px_rgba(20,20,20,0.08)]">
         {/* Strip aksen biru langit di bagian paling atas frame (gaya SwiftDocs) */}
         <div className="flex h-7 shrink-0 items-center justify-between border-b-[1.5px] border-ink bg-sky px-4 font-mono text-[10px] font-semibold text-ink sm:h-8 sm:px-5">
-          <span className="tracking-tight">webchat://publik</span>
+          <span className="tracking-tight">webchat-dummy by xeesega.</span>
           <div className="flex items-center gap-3">
             <span className="hidden sm:inline">{users.length} online</span>
             <span className="tracking-wider">
@@ -232,7 +233,7 @@ export function ChatApp() {
                 />
                 <TypingIndicator typingUsers={typingUsers} />
                 <MessageComposer
-                  disabled={connectionStatus === 'disconnected'}
+                  disabled={connectionStatus === "disconnected"}
                   isSending={isSending}
                   error={composerError}
                   pendingInsert={pendingInsert}
