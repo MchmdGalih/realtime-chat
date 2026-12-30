@@ -232,7 +232,7 @@ Pastikan komputer dan HP terhubung ke Wi-Fi yang sama (bukan *guest network* den
 <details>
 <summary><strong>Apakah aplikasi ini cocok di-deploy ke Vercel?</strong></summary>
 
-Arsitektur **Custom Server (`server.mjs`)** membutuhkan proses server WebSocket yang terus menyala, sehingga cocok untuk **localhost, VPS, Docker, Railway, Render, atau Fly.io** — **bukan** Vercel serverless biasa.
+**Ya.** Aplikasi ini sudah mendukung deployment **100% di Vercel** menggunakan **Pusher Channels** melalui Next.js API Routes (`/api/pusher/auth`, `/api/chat`, `/api/health`). Cukup isi 6 environment variable Pusher dari [`.env.example`](./.env.example) di pengaturan **Environment Variables** Vercel, lalu deploy.
 </details>
 
 ---

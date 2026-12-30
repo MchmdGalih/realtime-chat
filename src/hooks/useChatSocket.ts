@@ -1,8 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Socket } from 'socket.io-client';
-import { getSocket } from '@/lib/socket';
+import type Pusher from 'pusher-js';
+import type { PresenceChannel } from 'pusher-js';
+import { createPusherClient, PUSHER_CHANNEL_NAME } from '@/lib/socket';
 import {
   MAX_MESSAGE_LEN,
   MAX_USERNAME_LEN,
@@ -11,18 +12,26 @@ import {
   type ChatMessage,
   type ChatUser,
   type ConnectionStatus,
-  type JoinAckResponse,
   type MessageAckResponse,
-  type SystemMessage,
   type TypingUser,
 } from '@/types/chat';
 
 const STORAGE_KEY = 'webchat:username';
 const TYPING_DEBOUNCE_MS = 1500;
-const ACK_TIMEOUT_MS = 5000;
 
 const USERNAME_CONTROL_CHARS_RE = /[\u0000-\u001F\u007F]/g;
 const MESSAGE_CONTROL_CHARS_RE = /[\u0000-\u0009\u000B-\u001F\u007F]/g;
+
+interface PresenceMemberInfo {
+  username: string;
+  color: string;
+  joinedAt: string;
+}
+
+interface PresenceMembers {
+  each: (cb: (member: { id: string; info: PresenceMemberInfo }) => void) => void;
+  me?: { id: string; info: PresenceMemberInfo };
+}
 
 function validateLocalUsername(raw: string):
   | { ok: true; value: string }
@@ -99,6 +108,26 @@ function writeSavedUsername(username: string): void {
   }
 }
 
+function createClientId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `user-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function membersToUsers(members: PresenceMembers): ChatUser[] {
+  const list: ChatUser[] = [];
+  members.each((member) => {
+    list.push({
+      id: member.id,
+      username: member.info.username,
+      color: member.info.color,
+      joinedAt: member.info.joinedAt,
+    });
+  });
+  return list;
+}
+
 export interface UseChatSocketReturn {
   connectionStatus: ConnectionStatus;
   currentUser: ChatUser | null;
@@ -121,7 +150,7 @@ export interface UseChatSocketReturn {
 
 export function useChatSocket(): UseChatSocketReturn {
   const [connectionStatus, setConnectionStatus] =
-    useState<ConnectionStatus>('reconnecting');
+    useState<ConnectionStatus>('connected');
   const [currentUser, setCurrentUser] = useState<ChatUser | null>(null);
   const [savedUsername, setSavedUsername] = useState<string>('');
   const [users, setUsers] = useState<ChatUser[]>([]);
@@ -132,9 +161,9 @@ export function useChatSocket(): UseChatSocketReturn {
   const [isJoining, setIsJoining] = useState<boolean>(false);
   const [isSending, setIsSending] = useState<boolean>(false);
 
-  const socketRef = useRef<Socket | null>(null);
-  const activeUsernameRef = useRef<string>('');
-  const currentUserIdRef = useRef<string | null>(null);
+  const pusherRef = useRef<Pusher | null>(null);
+  const channelRef = useRef<PresenceChannel | null>(null);
+  const currentUserRef = useRef<ChatUser | null>(null);
   const isTypingRef = useRef<boolean>(false);
   const typingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isMountedRef = useRef<boolean>(false);
@@ -146,30 +175,47 @@ export function useChatSocket(): UseChatSocketReturn {
     }
   }, []);
 
+  const postChatAction = useCallback(
+    async (payload: Record<string, unknown>) => {
+      const response = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      return response.json();
+    },
+    [],
+  );
+
   const stopTyping = useCallback(() => {
     clearTypingTimer();
     if (!isTypingRef.current) {
       return;
     }
     isTypingRef.current = false;
-    const socket = socketRef.current;
-    if (socket?.connected) {
-      socket.emit('typing:stop');
+    const user = currentUserRef.current;
+    if (user) {
+      void postChatAction({
+        action: 'typing:stop',
+        userId: user.id,
+        username: user.username,
+      }).catch(() => {});
     }
-  }, [clearTypingTimer]);
+  }, [clearTypingTimer, postChatAction]);
 
   const notifyTyping = useCallback(() => {
-    if (!currentUserIdRef.current) {
-      return;
-    }
-    const socket = socketRef.current;
-    if (!socket?.connected) {
+    const user = currentUserRef.current;
+    if (!user) {
       return;
     }
 
     if (!isTypingRef.current) {
       isTypingRef.current = true;
-      socket.emit('typing:start');
+      void postChatAction({
+        action: 'typing:start',
+        userId: user.id,
+        username: user.username,
+      }).catch(() => {});
     }
 
     clearTypingTimer();
@@ -179,299 +225,271 @@ export function useChatSocket(): UseChatSocketReturn {
         return;
       }
       isTypingRef.current = false;
-      const activeSocket = socketRef.current;
-      if (activeSocket?.connected) {
-        activeSocket.emit('typing:stop');
+      const activeUser = currentUserRef.current;
+      if (activeUser) {
+        void postChatAction({
+          action: 'typing:stop',
+          userId: activeUser.id,
+          username: activeUser.username,
+        }).catch(() => {});
       }
     }, TYPING_DEBOUNCE_MS);
+  }, [clearTypingTimer, postChatAction]);
+
+  const disconnectPusher = useCallback(() => {
+    clearTypingTimer();
+    isTypingRef.current = false;
+    if (channelRef.current) {
+      channelRef.current.unbind_all();
+      channelRef.current = null;
+    }
+    if (pusherRef.current) {
+      pusherRef.current.unsubscribe(PUSHER_CHANNEL_NAME);
+      pusherRef.current.disconnect();
+      pusherRef.current = null;
+    }
   }, [clearTypingTimer]);
 
-  // Baca nama terakhir dari localStorage hanya di client untuk menghindari hydration mismatch.
   useEffect(() => {
+    isMountedRef.current = true;
     const stored = readSavedUsername();
     if (stored) {
       setSavedUsername(stored);
     }
-  }, []);
-
-  useEffect(() => {
-    isMountedRef.current = true;
-    const socket = getSocket();
-    socketRef.current = socket;
-    const manager = socket.io;
-
-    setConnectionStatus(socket.connected ? 'connected' : 'reconnecting');
-
-    const handleConnect = () => {
-      if (!isMountedRef.current) {
-        return;
-      }
-      setConnectionStatus('connected');
-
-      const activeUsername = activeUsernameRef.current;
-      if (activeUsername) {
-        socket.timeout(ACK_TIMEOUT_MS).emit(
-          'user:join',
-          { username: activeUsername },
-          (err: Error | null, res?: JoinAckResponse) => {
-            if (
-              !isMountedRef.current ||
-              activeUsernameRef.current !== activeUsername
-            ) {
-              return;
-            }
-            if (err) {
-              setComposerError('Gagal menyambung ulang sesi chat.');
-              return;
-            }
-            if (!res?.ok) {
-              activeUsernameRef.current = '';
-              currentUserIdRef.current = null;
-              setCurrentUser(null);
-              setJoinError(res?.error || 'Sesi chat tidak dapat dipulihkan.');
-            }
-          },
-        );
-      }
-    };
-
-    const handleDisconnect = () => {
-      clearTypingTimer();
-      isTypingRef.current = false;
-      if (!isMountedRef.current) {
-        return;
-      }
-      setConnectionStatus('disconnected');
-    };
-
-    const handleConnectError = () => {
-      if (!isMountedRef.current) {
-        return;
-      }
-      setConnectionStatus('reconnecting');
-    };
-
-    const handleReconnectAttempt = () => {
-      if (!isMountedRef.current) {
-        return;
-      }
-      setConnectionStatus('reconnecting');
-    };
-
-    const handleReconnectFailed = () => {
-      if (!isMountedRef.current) {
-        return;
-      }
-      setConnectionStatus('disconnected');
-    };
-
-    const handleUserJoined = (user: ChatUser) => {
-      if (!isMountedRef.current) {
-        return;
-      }
-      currentUserIdRef.current = user.id;
-      activeUsernameRef.current = user.username;
-      setCurrentUser(user);
-      setJoinError('');
-    };
-
-    const handleChatHistory = (history: ChatMessage[]) => {
-      if (!isMountedRef.current) {
-        return;
-      }
-      setFeed(history.map((data) => ({ kind: 'message', data })));
-    };
-
-    const handleChatMessage = (message: ChatMessage) => {
-      if (!isMountedRef.current) {
-        return;
-      }
-      setFeed((prev) => {
-        const exists = prev.some(
-          (item) => item.kind === 'message' && item.data.id === message.id,
-        );
-        if (exists) {
-          return prev;
-        }
-        return [...prev, { kind: 'message', data: message }];
-      });
-    };
-
-    const handleChatSystem = (systemMessage: SystemMessage) => {
-      if (!isMountedRef.current) {
-        return;
-      }
-      setFeed((prev) => {
-        const exists = prev.some(
-          (item) => item.kind === 'system' && item.data.id === systemMessage.id,
-        );
-        if (exists) {
-          return prev;
-        }
-        return [...prev, { kind: 'system', data: systemMessage }];
-      });
-    };
-
-    const handleUsersUpdate = (nextUsers: ChatUser[]) => {
-      if (!isMountedRef.current) {
-        return;
-      }
-      setUsers(nextUsers);
-    };
-
-    const handleTypingUpdate = (nextTyping: TypingUser[]) => {
-      if (!isMountedRef.current) {
-        return;
-      }
-      setRawTypingUsers(nextTyping);
-    };
-
-    const handleChatError = (payload: { message?: string }) => {
-      if (!isMountedRef.current) {
-        return;
-      }
-      const message =
-        typeof payload?.message === 'string' && payload.message.trim().length > 0
-          ? payload.message
-          : 'Terjadi kesalahan pada server chat.';
-
-      if (currentUserIdRef.current) {
-        setComposerError(message);
-      } else {
-        setJoinError(message);
-      }
-    };
-
-    socket.on('connect', handleConnect);
-    socket.on('disconnect', handleDisconnect);
-    socket.on('connect_error', handleConnectError);
-    socket.on('user:joined', handleUserJoined);
-    socket.on('chat:history', handleChatHistory);
-    socket.on('chat:message', handleChatMessage);
-    socket.on('chat:system', handleChatSystem);
-    socket.on('users:update', handleUsersUpdate);
-    socket.on('typing:update', handleTypingUpdate);
-    socket.on('chat:error', handleChatError);
-    manager.on('reconnect_attempt', handleReconnectAttempt);
-    manager.on('reconnect_failed', handleReconnectFailed);
-
-    if (!socket.connected) {
-      socket.connect();
-    }
 
     return () => {
       isMountedRef.current = false;
-      clearTypingTimer();
-      if (isTypingRef.current) {
-        isTypingRef.current = false;
-        if (socket.connected) {
-          socket.emit('typing:stop');
-        }
-      }
-
-      socket.off('connect', handleConnect);
-      socket.off('disconnect', handleDisconnect);
-      socket.off('connect_error', handleConnectError);
-      socket.off('user:joined', handleUserJoined);
-      socket.off('chat:history', handleChatHistory);
-      socket.off('chat:message', handleChatMessage);
-      socket.off('chat:system', handleChatSystem);
-      socket.off('users:update', handleUsersUpdate);
-      socket.off('typing:update', handleTypingUpdate);
-      socket.off('chat:error', handleChatError);
-      manager.off('reconnect_attempt', handleReconnectAttempt);
-      manager.off('reconnect_failed', handleReconnectFailed);
-
-      // Hindari memutus handshake yang masih berjalan saat siklus dev React Strict Mode.
-      if (socket.connected) {
-        socket.disconnect();
-      }
+      disconnectPusher();
     };
-  }, [clearTypingTimer]);
+  }, [disconnectPusher]);
 
-  const joinRoom = useCallback(async (rawUsername: string): Promise<boolean> => {
-    const validation = validateLocalUsername(rawUsername);
-    if (!validation.ok) {
-      setJoinError(validation.error);
-      return false;
-    }
+  const joinRoom = useCallback(
+    async (rawUsername: string): Promise<boolean> => {
+      const validation = validateLocalUsername(rawUsername);
+      if (!validation.ok) {
+        setJoinError(validation.error);
+        return false;
+      }
 
-    const socket = socketRef.current ?? getSocket();
-    socketRef.current = socket;
+      disconnectPusher();
+      setIsJoining(true);
+      setJoinError('');
+      setConnectionStatus('reconnecting');
 
-    if (!socket.connected) {
-      socket.connect();
-      setJoinError('Sedang menghubungkan ke server. Silakan coba lagi sebentar.');
-      return false;
-    }
+      const userId = createClientId();
 
-    setIsJoining(true);
-    setJoinError('');
+      let pusher: Pusher;
+      try {
+        pusher = createPusherClient({ username: validation.value, userId });
+      } catch (err) {
+        setIsJoining(false);
+        setConnectionStatus('disconnected');
+        setJoinError(
+          err instanceof Error
+            ? err.message
+            : 'Konfigurasi Pusher belum tersedia.',
+        );
+        return false;
+      }
 
-    return new Promise<boolean>((resolve) => {
-      socket.timeout(ACK_TIMEOUT_MS).emit(
-        'user:join',
-        { username: validation.value },
-        (err: Error | null, res?: JoinAckResponse) => {
-          if (isMountedRef.current) {
-            setIsJoining(false);
-          }
+      pusherRef.current = pusher;
 
-          if (err) {
-            if (isMountedRef.current) {
-              setJoinError('Permintaan bergabung kehabisan waktu. Coba lagi.');
-            }
-            resolve(false);
+      pusher.connection.bind('connected', () => {
+        if (isMountedRef.current) {
+          setConnectionStatus('connected');
+        }
+      });
+
+      pusher.connection.bind('connecting', () => {
+        if (isMountedRef.current) {
+          setConnectionStatus('reconnecting');
+        }
+      });
+
+      pusher.connection.bind('disconnected', () => {
+        if (isMountedRef.current) {
+          setConnectionStatus('disconnected');
+        }
+      });
+
+      pusher.connection.bind('unavailable', () => {
+        if (isMountedRef.current) {
+          setConnectionStatus('disconnected');
+        }
+      });
+
+      return new Promise<boolean>((resolve) => {
+        const channel = pusher.subscribe(
+          PUSHER_CHANNEL_NAME,
+        ) as PresenceChannel;
+        channelRef.current = channel;
+
+        let settled = false;
+
+        channel.bind('pusher:subscription_succeeded', (members: PresenceMembers) => {
+          if (!isMountedRef.current) {
             return;
           }
 
-          if (!res?.ok) {
-            if (isMountedRef.current) {
-              setJoinError(res?.error || 'Gagal bergabung ke room chat.');
-            }
-            resolve(false);
+          const me = members.me;
+          const user: ChatUser = me
+            ? {
+                id: me.id,
+                username: me.info.username,
+                color: me.info.color,
+                joinedAt: me.info.joinedAt,
+              }
+            : {
+                id: userId,
+                username: validation.value,
+                color: '#2563EB',
+                joinedAt: new Date().toISOString(),
+              };
+
+          currentUserRef.current = user;
+          writeSavedUsername(user.username);
+          setSavedUsername(user.username);
+          setCurrentUser(user);
+          setUsers(membersToUsers(members));
+          setConnectionStatus('connected');
+          setJoinError('');
+          setComposerError('');
+          setIsJoining(false);
+
+          if (!settled) {
+            settled = true;
+            resolve(true);
+          }
+        });
+
+        channel.bind('pusher:subscription_error', () => {
+          if (!isMountedRef.current) {
             return;
           }
-
-          activeUsernameRef.current = res.user.username;
-          currentUserIdRef.current = res.user.id;
-          writeSavedUsername(res.user.username);
-
-          if (isMountedRef.current) {
-            setSavedUsername(res.user.username);
-            setCurrentUser(res.user);
-            setJoinError('');
-            setComposerError('');
+          setIsJoining(false);
+          setConnectionStatus('disconnected');
+          setJoinError('Gagal terhubung ke server Pusher. Periksa env variable.');
+          if (!settled) {
+            settled = true;
+            resolve(false);
           }
+        });
 
-          resolve(true);
-        },
-      );
-    });
-  }, []);
+        channel.bind(
+          'pusher:member_added',
+          (member: { id: string; info: PresenceMemberInfo }) => {
+            if (!isMountedRef.current) {
+              return;
+            }
+            setUsers((prev) => {
+              if (prev.some((u) => u.id === member.id)) {
+                return prev;
+              }
+              return [
+                ...prev,
+                {
+                  id: member.id,
+                  username: member.info.username,
+                  color: member.info.color,
+                  joinedAt: member.info.joinedAt,
+                },
+              ];
+            });
+            setFeed((prev) => [
+              ...prev,
+              {
+                kind: 'system',
+                data: {
+                  id: createClientId(),
+                  text: `${member.info.username} bergabung ke chat`,
+                  timestamp: new Date().toISOString(),
+                },
+              },
+            ]);
+          },
+        );
+
+        channel.bind(
+          'pusher:member_removed',
+          (member: { id: string; info: PresenceMemberInfo }) => {
+            if (!isMountedRef.current) {
+              return;
+            }
+            setUsers((prev) => prev.filter((u) => u.id !== member.id));
+            setRawTypingUsers((prev) => prev.filter((u) => u.id !== member.id));
+            setFeed((prev) => [
+              ...prev,
+              {
+                kind: 'system',
+                data: {
+                  id: createClientId(),
+                  text: `${member.info.username} keluar dari chat`,
+                  timestamp: new Date().toISOString(),
+                },
+              },
+            ]);
+          },
+        );
+
+        channel.bind('chat:message', (message: ChatMessage) => {
+          if (!isMountedRef.current) {
+            return;
+          }
+          setRawTypingUsers((prev) =>
+            prev.filter((u) => u.id !== message.socketId),
+          );
+          setFeed((prev) => {
+            if (prev.some((item) => item.kind === 'message' && item.data.id === message.id)) {
+              return prev;
+            }
+            return [...prev, { kind: 'message', data: message }];
+          });
+        });
+
+        channel.bind('typing:start', (typingUser: TypingUser) => {
+          if (!isMountedRef.current) {
+            return;
+          }
+          setRawTypingUsers((prev) => {
+            if (prev.some((u) => u.id === typingUser.id)) {
+              return prev;
+            }
+            return [...prev, typingUser];
+          });
+        });
+
+        channel.bind('typing:stop', (typingUser: TypingUser) => {
+          if (!isMountedRef.current) {
+            return;
+          }
+          setRawTypingUsers((prev) =>
+            prev.filter((u) => u.id !== typingUser.id),
+          );
+        });
+      });
+    },
+    [disconnectPusher],
+  );
 
   const leaveRoom = useCallback(() => {
     stopTyping();
-
-    const socket = socketRef.current;
-    if (socket?.connected) {
-      socket.emit('user:leave');
-    }
-
-    activeUsernameRef.current = '';
-    currentUserIdRef.current = null;
+    disconnectPusher();
+    currentUserRef.current = null;
     setCurrentUser(null);
+    setUsers([]);
     setFeed([]);
     setRawTypingUsers([]);
     setJoinError('');
     setComposerError('');
     setIsJoining(false);
     setIsSending(false);
-  }, [stopTyping]);
+    setConnectionStatus('connected');
+  }, [disconnectPusher, stopTyping]);
 
   const sendMessage = useCallback(
     async (rawText: string): Promise<boolean> => {
-      if (!currentUserIdRef.current) {
+      const user = currentUserRef.current;
+      if (!user) {
         setComposerError('Silakan bergabung ke chat terlebih dahulu.');
         return false;
       }
@@ -482,50 +500,39 @@ export function useChatSocket(): UseChatSocketReturn {
         return false;
       }
 
-      const socket = socketRef.current;
-      if (!socket?.connected) {
-        setComposerError('Koneksi terputus. Pesan belum dapat dikirim.');
-        return false;
-      }
-
       setIsSending(true);
       setComposerError('');
 
-      return new Promise<boolean>((resolve) => {
-        socket.timeout(ACK_TIMEOUT_MS).emit(
-          'chat:message',
-          { text: validation.value },
-          (err: Error | null, res?: MessageAckResponse) => {
-            if (isMountedRef.current) {
-              setIsSending(false);
-            }
+      try {
+        const res = (await postChatAction({
+          action: 'message',
+          userId: user.id,
+          username: user.username,
+          color: user.color,
+          text: validation.value,
+        })) as MessageAckResponse;
 
-            if (err) {
-              if (isMountedRef.current) {
-                setComposerError('Pesan gagal terkirim karena koneksi lambat.');
-              }
-              resolve(false);
-              return;
-            }
+        if (!res?.ok) {
+          if (isMountedRef.current) {
+            setComposerError(res?.error || 'Gagal mengirim pesan.');
+          }
+          return false;
+        }
 
-            if (!res?.ok) {
-              if (isMountedRef.current) {
-                setComposerError(res?.error || 'Gagal mengirim pesan.');
-              }
-              resolve(false);
-              return;
-            }
-
-            stopTyping();
-            if (isMountedRef.current) {
-              setComposerError('');
-            }
-            resolve(true);
-          },
-        );
-      });
+        stopTyping();
+        return true;
+      } catch {
+        if (isMountedRef.current) {
+          setComposerError('Pesan gagal terkirim. Periksa koneksi internet.');
+        }
+        return false;
+      } finally {
+        if (isMountedRef.current) {
+          setIsSending(false);
+        }
+      }
     },
-    [stopTyping],
+    [postChatAction, stopTyping],
   );
 
   const clearJoinError = useCallback(() => setJoinError(''), []);

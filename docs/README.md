@@ -10,6 +10,7 @@ Folder `docs/` ini berisi rencana teknis lengkap beserta pecahan 5 task berbasis
 - [tasks/task-03-socket-hook-and-ui.md](./tasks/task-03-socket-hook-and-ui.md) — Socket client helper, custom hook `useChatSocket`, dan 6 komponen UI Tailwind responsif.
 - [tasks/task-04-chat-integration.md](./tasks/task-04-chat-integration.md) — Client wrapper `ChatApp.tsx`, integrasi penuh di `src/app/page.tsx`, drawer mobile, dan pengecekan `next build`.
 - [tasks/task-05-tests-build-and-docs.md](./tasks/task-05-tests-build-and-docs.md) — Automated test backend (`test/socket-server.test.mjs`), `README.md` root, dan verifikasi akhir (`npm test` + `npm run build`).
+- [tasks/task-06-vercel-pusher-deploy.md](./tasks/task-06-vercel-pusher-deploy.md) — Migrasi layer real-time ke **Pusher Channels** + Next.js API Routes (`/api/pusher/auth`, `/api/chat`, `/api/health`) agar siap deploy 100% di **Vercel**.
 
 ## Tracker Progres
 
@@ -20,6 +21,7 @@ Folder `docs/` ini berisi rencana teknis lengkap beserta pecahan 5 task berbasis
 | 3 | [Socket Hook & Komponen UI](./tasks/task-03-socket-hook-and-ui.md) | `src/lib/socket.ts`, `src/hooks/useChatSocket.ts`, `src/components/*.tsx` | `[x]` Selesai |
 | 4 | [Integrasi Chat & Verifikasi Build](./tasks/task-04-chat-integration.md) | `src/components/ChatApp.tsx`, `src/app/page.tsx` | `[x]` Selesai |
 | 5 | [Automated Test, Build & README](./tasks/task-05-tests-build-and-docs.md) | `test/socket-server.test.mjs`, `README.md` | `[x]` Selesai |
+| 6 | [Migrasi Pusher untuk Deploy Vercel](./tasks/task-06-vercel-pusher-deploy.md) | `src/lib/pusher-server.ts`, `src/app/api/*`, `src/lib/socket.ts`, `src/hooks/useChatSocket.ts`, `.env.example` | `[x]` Selesai |
 
 ## Cara Menjalankan Workflow Per-Task
 

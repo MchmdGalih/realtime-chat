@@ -1,22 +1,37 @@
-import { io, type Socket } from 'socket.io-client';
+import Pusher from 'pusher-js';
 
-let socketInstance: Socket | null = null;
+export const PUSHER_CHANNEL_NAME = 'presence-webchat';
 
 /**
- * Mengembalikan instance singleton `socket.io-client` untuk browser.
- * Menggunakan `autoConnect: false` agar siklus hidup koneksi dikontrol penuh oleh hook.
+ * Membuat instance `pusher-js` untuk browser dengan parameter auth dinamis
+ * (username & user_id) agar kompatibel dengan presence channel di Vercel.
  */
-export function getSocket(): Socket {
+export function createPusherClient(params: {
+  username: string;
+  userId: string;
+}): Pusher {
   if (typeof window === 'undefined') {
-    throw new Error('getSocket() hanya dapat dipanggil di lingkungan browser.');
+    throw new Error('createPusherClient() hanya dapat dipanggil di lingkungan browser.');
   }
 
-  if (!socketInstance) {
-    socketInstance = io({
-      path: '/socket.io',
-      autoConnect: false,
-    });
+  const key = process.env.NEXT_PUBLIC_PUSHER_KEY;
+  const cluster = process.env.NEXT_PUBLIC_PUSHER_CLUSTER;
+
+  if (!key || !cluster) {
+    throw new Error(
+      'NEXT_PUBLIC_PUSHER_KEY dan NEXT_PUBLIC_PUSHER_CLUSTER wajib diset.',
+    );
   }
 
-  return socketInstance;
+  return new Pusher(key, {
+    cluster,
+    channelAuthorization: {
+      endpoint: '/api/pusher/auth',
+      transport: 'ajax',
+      params: {
+        username: params.username,
+        user_id: params.userId,
+      },
+    },
+  });
 }
