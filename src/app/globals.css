@@ -1,0 +1,54 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--font-space-grotesk), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-ibm-plex-mono), ui-monospace, SFMono-Regular, monospace;
+
+  --color-paper-outer: #EFEFE9;
+  --color-paper-base: #FAF9F5;
+  --color-paper-card: #FFFFFF;
+  --color-ink: #141414;
+  --color-ink-muted: #595952;
+  --color-ink-subtle: #8A8A81;
+  --color-sky: #9AD0F5;
+  --color-sky-soft: #E3F2FD;
+  --color-butter: #F8E98E;
+  --color-butter-soft: #FCF4C3;
+  --color-online: #22C55E;
+  --color-reconnecting: #F59E0B;
+  --color-danger: #EF4444;
+}
+
+html,
+body {
+  height: 100%;
+  background-color: #EFEFE9;
+  background-image: radial-gradient(rgba(20, 20, 20, 0.08) 1px, transparent 1px);
+  background-size: 20px 20px;
+  color: #141414;
+  overflow-x: hidden;
+  overscroll-behavior-y: none;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(20, 20, 20, 0.25) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: rgba(20, 20, 20, 0.22);
+  border-radius: 9999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(20, 20, 20, 0.42);
+}
