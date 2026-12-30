@@ -1,7 +1,7 @@
-'use client';
+"use client";
 
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { MAX_USERNAME_LEN, type ConnectionStatus } from '@/types/chat';
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { MAX_USERNAME_LEN, type ConnectionStatus } from "@/types/chat";
 
 export interface JoinModalProps {
   defaultUsername: string;
@@ -16,19 +16,19 @@ const STATUS_META: Record<
   { label: string; dotClass: string; chipClass: string }
 > = {
   connected: {
-    label: 'Terhubung',
-    dotClass: 'bg-online',
-    chipClass: 'bg-paper-card text-ink',
+    label: "Terhubung",
+    dotClass: "bg-online",
+    chipClass: "bg-paper-card text-ink",
   },
   reconnecting: {
-    label: 'Menghubungkan...',
-    dotClass: 'bg-reconnecting animate-pulse',
-    chipClass: 'bg-butter-soft text-ink',
+    label: "Menghubungkan...",
+    dotClass: "bg-reconnecting animate-pulse",
+    chipClass: "bg-butter-soft text-ink",
   },
   disconnected: {
-    label: 'Terputus',
-    dotClass: 'bg-danger',
-    chipClass: 'bg-[#FEE2E2] text-ink',
+    label: "Terputus",
+    dotClass: "bg-danger",
+    chipClass: "bg-[#FEE2E2] text-ink",
   },
 };
 
@@ -64,7 +64,7 @@ export function JoinModal({
       <section className="w-full max-w-md overflow-hidden rounded-[28px] border-2 border-ink bg-paper-base shadow-[4px_4px_0_#141414]">
         <div className="flex items-center justify-between border-b-[1.5px] border-ink bg-sky px-5 py-2.5">
           <span className="font-mono text-[11px] font-semibold tracking-tight text-ink">
-            webchat://publik
+            webchat-dummy by xeesega.
           </span>
           <span
             className={`inline-flex items-center gap-1.5 rounded-full border border-ink px-2.5 py-0.5 font-mono text-[10px] font-semibold ${statusMeta.chipClass}`}
@@ -99,7 +99,8 @@ export function JoinModal({
               WebChat Publik
             </h1>
             <p className="mt-1.5 font-mono text-xs leading-relaxed text-ink-muted">
-              Masukkan nama tampilan untuk langsung bergabung ke room publik secara real-time tanpa login.
+              Masukkan nama tampilan untuk langsung bergabung ke room publik
+              secara real-time tanpa login.
             </p>
           </div>
 
@@ -126,14 +127,17 @@ export function JoinModal({
                 placeholder="Contoh: Budi"
                 disabled={isJoining}
                 aria-invalid={error ? true : undefined}
-                aria-describedby={error ? 'join-username-error' : 'join-username-hint'}
+                aria-describedby={
+                  error ? "join-username-error" : "join-username-hint"
+                }
                 className="w-full rounded-full border-[1.5px] border-ink bg-paper-card px-5 py-3 font-mono text-sm text-ink placeholder:text-ink-subtle transition focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky disabled:cursor-not-allowed disabled:bg-paper-outer disabled:text-ink-subtle"
               />
               <p
                 id="join-username-hint"
                 className="mt-2 font-mono text-[11px] text-ink-muted"
               >
-                Panjang 2–{MAX_USERNAME_LEN} karakter · nama yang sama diperbolehkan.
+                Panjang 2–{MAX_USERNAME_LEN} karakter · nama yang sama
+                diperbolehkan.
               </p>
               {error && (
                 <p
@@ -151,7 +155,7 @@ export function JoinModal({
               disabled={isJoining}
               className="flex w-full items-center justify-center gap-2 rounded-full border-[1.5px] border-ink bg-ink px-5 py-3 text-sm font-semibold text-white transition hover:bg-ink/90 active:translate-y-[1px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:bg-ink/45"
             >
-              <span>{isJoining ? 'Menghubungkan...' : 'Masuk Chat'}</span>
+              <span>{isJoining ? "Menghubungkan..." : "Masuk Chat"}</span>
               {!isJoining && (
                 <svg
                   aria-hidden="true"
